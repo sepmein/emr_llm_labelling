@@ -13,11 +13,26 @@ import os
 
 
 class VLLMProvider(BaseLLMProvider):
-    """vLLM Provider for self-hosted models"""
+    """
+    vLLM Provider for self-hosted models
+    
+    Provides access to models running on a vLLM server.
+    Uses instructor for structured outputs with OpenAI-compatible interface.
+    """
 
     def _initialize(self, **kwargs):
-        """Initialize vLLM client"""
-        base_url = kwargs.get('base_url') or os.getenv('VLLM_BASE_URL', 'http://localhost:8000/v1')
+        """
+        Initialize vLLM client with instructor integration.
+        
+        Args:
+            **kwargs: May include:
+                - base_url: vLLM server base URL (or use VLLM_BASE_URL env var)
+                - api_key: API key for vLLM (optional, defaults to 'EMPTY')
+        """
+        base_url = kwargs.get('base_url') or os.getenv(
+            'VLLM_BASE_URL', 
+            'http://localhost:8000/v1'
+        )
         api_key = kwargs.get('api_key') or os.getenv('VLLM_API_KEY', 'EMPTY')
 
         # Initialize OpenAI client with vLLM endpoint
@@ -26,15 +41,29 @@ class VLLMProvider(BaseLLMProvider):
             base_url=base_url
         )
 
-        # Patch with instructor for structured outputs
-        self.instructor_client = instructor.from_openai(self.client)
+        # Wrap with instructor for structured outputs
+        # vLLM is OpenAI-compatible, so we use from_openai
+        # Use JSON mode as vLLM may not support function calling
+        self.instructor_client = instructor.from_openai(
+            self.client,
+            mode=instructor.Mode.JSON
+        )
 
         # Set default model if not provided
         if not self.model:
-            self.model = kwargs.get('model', 'default')
+            self.model = kwargs.get('model') or os.getenv('VLLM_MODEL', 'default')
 
-    def complete(self, messages: list[dict], **kwargs) -> Any:
-        """Standard completion without structured output"""
+    def _raw_complete(self, messages: list[dict], **kwargs) -> str:
+        """
+        Perform raw completion using OpenAI client.
+        
+        Args:
+            messages: List of message dictionaries
+            **kwargs: Additional arguments for chat completion
+            
+        Returns:
+            String content of the completion
+        """
         response = self.client.chat.completions.create(
             model=self.model,
             messages=messages,
